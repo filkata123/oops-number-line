@@ -56,6 +56,15 @@ Programs are written in a tiny stack language:
 The answer is the top of the stack at the end.
 The searcher must invent the start value, the state and the update itself.
 
+**D. One language, fixed in advance, on several different dynamics.**
+The languages in A–C were designed knowing the answer. D's is not:
+it searches for a step rule `g(x, u)`, as the problem statement implies,
+but its building blocks are simply common operations on integers and a binary action:
+`x`, `u`, `0`–`3`, `+`, `−`, `×`, `mod`, `min`, `max`, `if u == 0 then … else …`.
+The same language is then run on six dynamics, including one with no short rule:
+a random transition table, which should not be found.
+To keep the search fast, a program that behaves exactly like a shorter one is skipped.
+
 ## Results
 
 **A** finds `x + (u + (u − 1))`, i.e. `x + 2u − 1`, after 4,239 candidates (0.02 s).
@@ -74,12 +83,27 @@ Test accuracy: **100%**.
 In words: start at 0; for each action, subtract `1 − 2u`. That is again `x + 2u − 1`.
 Test accuracy: **100%**. All 20 programs of that length that fit the training data extrapolate.
 
+**D**
+
+| Dynamics | Program found | Distinct programs tried | Test accuracy |
+|---|---|---|---|
+| walk (original) | `x + (u + (u − 1))` | 1,324 | 100% |
+| +3 per action | `x + 3` | 11 | 100% |
+| `2x + u` (order matters) | `x + (x + u)` | 70 | 100% |
+| ring of 3 cells | `2 − ((u − x) mod 3)` | 8,322 | 100% |
+| wall at 0 | `x + (u − min(x, 1 − u))` | 33,938 | 100% |
+| random table, 5 states | none up to size 9 (also none up to 11) | 744,506 | — |
+
+The programs are often written unexpectedly but are correct.
+For example, the wall rule subtracts `min(x, 1)` on a left step, so the agent stops at 0.
+
 ## Takeaways
 
 1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
 2. **Correct assumptions buy speed.** Giving the true structure (A) cuts the search from 1.6 million candidates to about 4,000.
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
+5. **A general language, fixed in advance, still works** (D). It finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data.
 
 ## What is being learned
 
@@ -141,9 +165,9 @@ That length sets both the search cost and the data needed.
 
 **Of this demo**
 
-- **The languages were chosen knowing the answer.** Each contains just the needed
-  building blocks and little else. A larger, general language would make the same
-  rule longer and the search much slower.
+- **A–C use languages chosen knowing the answer.** Each contains just the needed
+  building blocks and little else. D addresses this, but its benchmark is small,
+  and its program shape (a step rule applied from 0) still comes from the problem statement.
 - **It is a simplified OOPS.** Programs are tried shortest first. There is no
   runtime-based time sharing (Levin search proper) and no reuse of earlier
   solutions (the incremental part of OOPS).
@@ -158,4 +182,4 @@ That length sets both the search cost and the data needed.
 python oops_demo.py
 ```
 
-Python 3, standard library only. Takes about a minute, mostly experiments B and C; A takes well under a second.
+Python 3 and NumPy (used only by D). Takes about a minute.

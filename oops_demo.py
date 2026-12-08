@@ -4,6 +4,8 @@ import random
 import time
 from itertools import product
 
+import numpy as np
+
 random.seed(0)
 
 N = 6                 # training strings have length < N
@@ -64,6 +66,8 @@ def show(e):
     op, a, b = e
     if op == "ifu":
         return f"(if u==0 then {show(a)} else {show(b)})"
+    if op in ("min", "max"):
+        return f"{op}({show(a)}, {show(b)})"
     return f"({show(a)} {op} {show(b)})"
 
 
@@ -318,7 +322,178 @@ def experiment_c(max_length=10):
     print(f"   no program found up to length {max_length}")
 
 
+# ---------------------------------------------------------------- experiment D
+#
+# One broad language, fixed before looking at any task, run on a benchmark of
+# different dynamics. The program shape (a step rule g(x, u) applied from 0)
+# comes from the problem statement; the building blocks come from the types
+# (integers and a binary action), not from any answer.
+#
+# To keep the search fast, programs that behave identically to a shorter one
+# are skipped. Behaviour is compared on all (x, u) with -40 <= x <= 40.
+
+D_TERMINALS = ["x", "u", 0, 1, 2, 3]
+D_OPS = ["+", "-", "*", "mod", "min", "max", "ifu"]
+D_MAX_SIZE = 9
+PROBE = 40
+CLIP = 10**6
+
+_rt = random.Random(1)
+RANDOM_TABLE = [[_rt.randrange(5) for _ in range(5)] for _ in range(2)]
+
+D_TASKS = {
+    "walk (original)":        lambda x, u: x + 2 * u - 1,
+    "+3 per action":          lambda x, u: x + 3,
+    "2x + u (order matters)": lambda x, u: 2 * x + u,
+    "ring of 3 cells":        lambda x, u: (x + 2 * u - 1) % 3,
+    "wall at 0":              lambda x, u: max(0, x + 2 * u - 1),
+    "random table, 5 states": lambda x, u: RANDOM_TABLE[u][x],
+}
+
+
+def apply_op(op, a, b):
+    """Shared semantics for the exact evaluator (ints) and the search (arrays).
+    a mod 0 is defined as a. For arrays, b is a pair (values, u)."""
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if op == "min":
+        return np.minimum(a, b) if isinstance(a, np.ndarray) else min(a, b)
+    if op == "max":
+        return np.maximum(a, b) if isinstance(a, np.ndarray) else max(a, b)
+    if op == "mod":
+        if isinstance(a, np.ndarray):
+            return np.where(b == 0, a, np.mod(a, np.where(b == 0, 1, b)))
+        return a if b == 0 else a % b
+    raise ValueError(op)
+
+
+def d_evaluate(e, x, u):
+    if len(e) == 1:
+        t = e[0]
+        return x if t == "x" else u if t == "u" else t
+    op, a, b = e
+    if op == "ifu":
+        return d_evaluate(a if u == 0 else b, x, u)
+    return apply_op(op, d_evaluate(a, x, u), d_evaluate(b, x, u))
+
+
+def step_rollout(step, z):
+    x = 0
+    for u in z:
+        x = step(x, u)
+        if abs(x) > 10**30:
+            return None
+    return x
+
+
+def experiment_d():
+    print("\n" + "=" * 72)
+    print("D. One fixed, broad language on a benchmark of different dynamics")
+    print("   step rule g(x, u) applied from 0")
+    print(f"   terminals: x, u, 0, 1, 2, 3   ops: {', '.join(D_OPS)}")
+    print(f"   programs up to size {D_MAX_SIZE}; train/test strings as in A")
+    print("=" * 72)
+    start = time.perf_counter()
+
+    # Columns: every (x, u) with -PROBE <= x <= PROBE.
+    xs = np.repeat(np.arange(-PROBE, PROBE + 1), 2)
+    us = np.tile([0, 1], 2 * PROBE + 1)
+    fingerprint_weights = np.random.default_rng(0).integers(-2**62, 2**62, xs.size)
+
+    train_z = [z for z, _ in TRAIN_MIXED]
+    lengths = np.array([len(z) for z in train_z])
+    actions = np.zeros((len(train_z), lengths.max()), dtype=np.int64)
+    for i, z in enumerate(train_z):
+        actions[i, :len(z)] = z
+    names = list(D_TASKS)
+    targets = np.array([[step_rollout(D_TASKS[t], z) for z in train_z] for t in names])
+
+    def fits_per_task(tables):
+        """Roll out every candidate on every training string at once."""
+        rows = np.arange(len(tables))[:, None]
+        x = np.zeros((len(tables), len(train_z)), dtype=np.int64)
+        ok = np.ones(len(tables), dtype=bool)
+        for t in range(actions.shape[1]):
+            active = lengths > t
+            ok &= ~(active & ((x < -PROBE) | (x > PROBE))).any(1)
+            idx = (np.clip(x, -PROBE, PROBE) + PROBE) * 2 + actions[:, t]
+            x = np.where(active, tables[rows, idx], x)
+        return ok[:, None] & (x[:, None, :] == targets[None]).all(2)
+
+    levels = {1: (np.array([xs if t == "x" else us if t == "u" else np.full(xs.size, t)
+                            for t in D_TERMINALS]),
+                  [(t,) for t in D_TERMINALS])}
+    seen = set()
+    found = {}
+    distinct = 0
+
+    def process(vals, trees_of):
+        """Drop already-seen behaviours, check the rest against every task."""
+        nonlocal distinct
+        fp = (vals * fingerprint_weights).sum(1)
+        _, first = np.unique(fp, return_index=True)
+        first.sort()
+        keep = np.array([k for k in first if int(fp[k]) not in seen], dtype=np.int64)
+        seen.update(int(f) for f in fp[keep])
+        new = vals[keep]
+        fits = fits_per_task(new)
+        for ti, name in enumerate(names):
+            hits = np.flatnonzero(fits[:, ti])
+            if name not in found and hits.size:
+                j = hits[0]
+                found[name] = (trees_of(keep[j]), distinct + j + 1)
+        distinct += len(new)
+        return new, keep
+
+    process(levels[1][0].astype(np.int64), lambda k: levels[1][1][k])
+    for size in range(3, D_MAX_SIZE + 1, 2):
+        level_vals, level_trees = [], []
+        for left_size in range(1, size - 1, 2):
+            L_vals, L_trees = levels[left_size]
+            R_vals, R_trees = levels[size - 1 - left_size]
+            chunk = max(1, 200_000 // len(R_vals))
+            for op in D_OPS:
+                for lo in range(0, len(L_vals), chunk):
+                    A = L_vals[lo:lo + chunk, None, :].astype(np.int64)
+                    B = R_vals[None, :, :].astype(np.int64)
+                    if op == "ifu":
+                        vals = np.where(us == 0, A, B)
+                    else:
+                        vals = apply_op(op, A, B)
+                    vals = np.clip(vals, -CLIP, CLIP).reshape(-1, xs.size)
+                    n_right = len(R_vals)
+                    tree = lambda k, lo=lo, op=op, Lt=L_trees, Rt=R_trees, n=n_right: \
+                        (op, Lt[lo + k // n], Rt[k % n])
+                    new, keep = process(vals, tree)
+                    if size < D_MAX_SIZE:
+                        level_vals.append(new.astype(np.int32))
+                        level_trees.extend(tree(k) for k in keep)
+        if size < D_MAX_SIZE:
+            levels[size] = (np.concatenate(level_vals), level_trees)
+        print(f"   size {size}: {distinct:,} distinct behaviours so far "
+              f"({time.perf_counter() - start:.0f} s)")
+
+    print()
+    for name in names:
+        print(f"   {name}")
+        if name not in found:
+            print(f"     no program up to size {D_MAX_SIZE} fits the training data")
+            continue
+        tree, n_distinct = found[name]
+        g = lambda x, u, tree=tree: d_evaluate(tree, x, u)
+        acc = accuracy(lambda z: step_rollout(g, z),
+                       [(z, step_rollout(D_TASKS[name], z)) for z, _ in TEST])
+        print(f"     g(x, u) = {show(tree)}")
+        print(f"     found after {n_distinct:,} distinct behaviours; "
+              f"test accuracy {acc:.1%}")
+
+
 if __name__ == "__main__":
     experiment_a()
     experiment_b_all()
     experiment_c()
+    experiment_d()
