@@ -233,8 +233,13 @@ That length sets both the search cost and the data needed.
   comes from the problem statement; E assumes no shape but is run only on the original task.
 - **It is a simplified OOPS.** Programs are tried shortest first, without
   runtime-based time sharing (Levin search proper). In G, frozen programs can only
-  be called for their value, not to modify the stack, and the task order was chosen
-  by us to make reuse possible.
+  be called for their value, not to modify the stack.
+- **G's tasks were chosen by us, and they carry a hint.** "Count right steps" and
+  "count left steps" are the same decomposition that B's `c1` and `c0` give.
+  The search found how to combine them, but not the decomposition itself.
+  As in OOPS, the task sequence comes from outside. Systems that invent their own
+  tasks, such as PowerPlay (Schmidhuber, 2011), would test whether a useful
+  decomposition can emerge without us.
 - **Narrow evaluation.** One random seed for the data, one `n` (6), 20 training
   samples. The check of all fitting programs in C and E uses 200 test strings, not 2,000.
 - **One neural architecture.** F tests a single standard network (GRU) with one
