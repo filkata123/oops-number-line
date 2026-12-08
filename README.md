@@ -76,6 +76,7 @@ every string of length 1–5 (62 strings, more than the search gets):
 - a GRU with 32 hidden units, a standard choice;
 - an additive RNN, `h ← h + w·u + b` from 0, with only `w` and `b` to learn.
 Both use the same test strings; predictions are rounded to the nearest integer.
+Both are also trained on `2x + u` (from D's benchmark), a rule the additive RNN cannot express.
 
 **G. Incremental OOPS.** A–F solve every task independently. OOPS solves a sequence of tasks,
 and freezes each solution as a new token that later programs can call.
@@ -135,13 +136,19 @@ Test accuracy: **100%**. All 36 programs of that length that fit the training da
 
 **F** (test accuracy by string length; ranges over 3 random seeds)
 
-| Network | Train (1–5) | 6–10 | 11–20 | 21–40 | 41–60 |
-|---|---|---|---|---|---|
-| GRU | 100% | 99–100% | 82–86% | 52–56% | 34–37% |
-| additive RNN | 100% | 100% | 100% | 100% | 100% |
+| Dynamics | Network | Train (1–5) | 6–10 | 11–20 | 21–40 | 41–60 |
+|---|---|---|---|---|---|---|
+| walk, `x + 2u − 1` | GRU | 100% | 99–100% | 82–86% | 52–56% | 34–37% |
+| walk, `x + 2u − 1` | additive RNN | 100% | 100% | 100% | 100% | 100% |
+| `2x + u` | GRU | 100% | 17–18% | 0% | 0% | 0% |
+| `2x + u` | additive RNN | 5% | 0% | 0% | 0% | 0% |
 
-The GRU fits the training data and degrades steadily on longer strings.
+On the walk, the GRU fits the training data and degrades steadily on longer strings.
 The additive RNN learns `w = 2.0000`, `b = −1.0000` and is exact at every length.
+
+On `2x + u`, the GRU again fits the training data, then fails almost immediately.
+The additive RNN cannot even fit the training data: no `w` and `b` produce doubling.
+Program search finds `2x + u` exactly (D and G).
 
 **G**
 
@@ -164,7 +171,7 @@ Frozen tokens that do not help make the search slower: up to 5 times for `2x + u
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 5. **A general language, fixed in advance, still works** (D, E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
-6. **Neural networks are not the problem; their bias is** (F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it could not learn `2x + u`.
+6. **Neural networks are not the problem; their bias is** (F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it cannot express a rule like `2x + u` (binary counting), whatever `w` and `b` are, and fails even on the training data.
 7. **Reuse turns a hard problem into an easy one** (G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
 
 ## What is being learned
@@ -264,5 +271,5 @@ python neural_baseline.py
 python incremental_oops.py
 ```
 
-F needs PyTorch and takes about a minute on a CPU.
+F needs PyTorch and takes about 2.5 minutes on a CPU.
 G uses all CPU cores and takes about 6 minutes, mostly the walk from scratch.

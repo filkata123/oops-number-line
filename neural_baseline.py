@@ -7,10 +7,21 @@ from torch import nn
 
 from oops_demo import N, TEST, true_position
 
-# Generous training set: every string of length 1..N-1 (62 strings).
-TRAIN = [(z, true_position(z)) for length in range(1, N)
-         for z in product([0, 1], repeat=length)]
 BUCKETS = [(6, 10), (11, 20), (21, 40), (41, 60)]
+
+
+def binary_value(z):
+    """The 2x + u dynamics: reads the string as a binary number."""
+    x = 0
+    for u in z:
+        x = 2 * x + u
+    return x
+
+
+TARGETS = {"walk, x + 2u - 1": true_position, "2x + u": binary_value}
+
+# Generous training set: every string of length 1..N-1 (62 strings).
+TRAIN_STRINGS = [z for length in range(1, N) for z in product([0, 1], repeat=length)]
 
 
 class GRUNet(nn.Module):
@@ -46,12 +57,12 @@ def by_length(data):
             for g in groups.values()]
 
 
-def train(model, steps=3000):
-    batches = by_length(TRAIN)
+def train(model, data, steps=3000):
+    batches = by_length(data)
     opt = torch.optim.Adam(model.parameters(), lr=0.01)
     for _ in range(steps):
         opt.zero_grad()
-        loss = sum(((model(u) - y) ** 2).sum() for u, y in batches) / len(TRAIN)
+        loss = sum(((model(u) - y) ** 2).sum() for u, y in batches) / len(data)
         loss.backward()
         opt.step()
     return model
@@ -65,20 +76,23 @@ def accuracy(model, data):
 
 
 def main():
-    print(f"train: all {len(TRAIN)} strings of length 1..{N - 1}; "
+    print(f"train: all {len(TRAIN_STRINGS)} strings of length 1..{N - 1}; "
           f"test: {len(TEST)} strings of length {N}..{10 * N}")
     header = "train   " + "  ".join(f"{lo}-{hi}".rjust(6) for lo, hi in BUCKETS)
-    for name, make in [("GRU", GRUNet), ("additive RNN", AdditiveRNN)]:
-        print(f"\n{name}  (test accuracy by string length)\n  seed  {header}")
-        for seed in range(3):
-            torch.manual_seed(seed)
-            model = train(make())
-            row = [accuracy(model, TRAIN)] + [
-                accuracy(model, [(z, y) for z, y in TEST if lo <= len(z) <= hi])
-                for lo, hi in BUCKETS]
-            print(f"  {seed:4d}  " + "  ".join(f"{a:6.0%}" for a in row))
-            if isinstance(model, AdditiveRNN):
-                print(f"        learned w = {model.w.item():.4f}, b = {model.b.item():.4f}")
+    for target_name, target in TARGETS.items():
+        train_data = [(z, target(z)) for z in TRAIN_STRINGS]
+        test_data = [(z, target(z)) for z, _ in TEST]
+        for name, make in [("GRU", GRUNet), ("additive RNN", AdditiveRNN)]:
+            print(f"\n{target_name} | {name}  (accuracy by string length)\n  seed  {header}")
+            for seed in range(3):
+                torch.manual_seed(seed)
+                model = train(make(), train_data)
+                row = [accuracy(model, train_data)] + [
+                    accuracy(model, [(z, y) for z, y in test_data if lo <= len(z) <= hi])
+                    for lo, hi in BUCKETS]
+                print(f"  {seed:4d}  " + "  ".join(f"{a:6.0%}" for a in row))
+                if isinstance(model, AdditiveRNN):
+                    print(f"        learned w = {model.w.item():.4f}, b = {model.b.item():.4f}")
 
 
 if __name__ == "__main__":
