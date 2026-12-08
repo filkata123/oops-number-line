@@ -164,7 +164,7 @@ Frozen tokens that do not help make the search slower: up to 5 times for `2x + u
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 5. **A general language, fixed in advance, still works** (D, E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
-6. **Neural networks are not the problem; their bias is** (F). A standard GRU fits the data but does not extrapolate. Give the network the right structure and it extrapolates exactly.
+6. **Neural networks are not the problem; their bias is** (F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it could not learn `2x + u`.
 7. **Reuse turns a hard problem into an easy one** (G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
 
 ## What is being learned
