@@ -188,8 +188,10 @@ The data rules programs out; the preference for short programs picks among the r
 Data alone cannot guarantee extrapolation: a program that fits lengths below `n`
 could still break at `n`. The preference for short programs is what avoids those.
 
-Where the data puts no constraint, such as on strings longer than any training string,
-a network stays roughly as it was initialised. Nothing pulls it toward the rule that continues (F).
+A neural network faces the same choice, with its own preference.
+Training only shapes its output on strings like those it was trained on.
+On longer strings, no sample constrains it, so its output there is a side effect
+of its architecture and starting weights, and nothing makes it follow the true rule (see F).
 
 ### The language is the limit
 
@@ -199,10 +201,10 @@ The learner is bounded by its language in two ways:
 2. **What is short enough to find.** Search time grows exponentially with program
    length: in C, each extra token multiplies the candidates by about 7.
    Adding seven unneeded tokens to C's language made the same rule 130 times
-   more expensive to find (E).
+   more expensive to find (see E).
 
 The same holds for neural networks: the architecture is their language.
-The additive RNN cannot express `2x + u`, just as B cannot express the walk without `c0` (F).
+The additive RNN cannot express `2x + u`, just as B cannot express the walk without `c0` (see F).
 
 A general-purpose (Turing-complete) language removes the first limit, but not the second.
 By the invariance theorem, shortest-program lengths in any two such languages differ
