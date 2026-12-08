@@ -77,7 +77,7 @@ Test accuracy: **100%**. All 20 programs of that length that fit the training da
 ## Takeaways
 
 1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
-2. **Assumptions buy speed, not correctness.** Giving the structure (A) cuts the search from 1.6 million candidates to about 4,000.
+2. **Correct assumptions buy speed.** Giving the true structure (A) cuts the search from 1.6 million candidates to about 4,000.
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 
