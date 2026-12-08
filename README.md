@@ -81,6 +81,46 @@ Test accuracy: **100%**. All 20 programs of that length that fit the training da
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 
+## What is being learned
+
+Every learner has three parts. Here:
+
+| Part | Program search | Neural network |
+|---|---|---|
+| What can be learned | programs in the language | weight settings of the architecture |
+| What is preferred | shorter programs | set by architecture and training |
+| How data picks one | first program that fits every sample | gradient descent on a loss |
+
+The data rules programs out; the preference for short programs picks among the rest.
+Data alone cannot guarantee extrapolation: a program that fits lengths below `n`
+could still break at `n`. The preference for short programs is what avoids those.
+
+### The language is the limit
+
+The learner is bounded by its language in two ways:
+
+1. **What can be written.** Without `c0` or `len`, B cannot express the rule at all.
+2. **What is short enough to find.** Search time grows exponentially with program
+   length: in C, each extra token multiplies the candidates by about 7.
+
+A general-purpose (Turing-complete) language removes the first limit, but not the second.
+By the invariance theorem, shortest-program lengths in any two such languages differ
+by at most a constant: the size of an interpreter from one to the other.
+In theory the choice of language barely matters; in practice that constant decides
+whether a rule is found at all.
+
+OOPS loosens the second limit by freezing each solved task as a new single-token
+building block, so later problems that reuse it become short.
+
+### How hard is a problem?
+
+Its size is the length of the shortest program for the true dynamics in the
+learner's language (its Kolmogorov complexity), not the string length or `n`.
+That length sets both the search cost and the data needed.
+
+- Complex behaviour can have a short rule, so it is easy to find.
+- Arbitrary behaviour has no rule shorter than a lookup table, so nothing generalizes.
+
 ## Run
 
 ```
