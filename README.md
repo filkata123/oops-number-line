@@ -88,7 +88,7 @@ Every learner has three parts. Here:
 | Part | Program search | Neural network |
 |---|---|---|
 | What can be learned | programs in the language | weight settings of the architecture |
-| What is preferred | shorter programs | set by architecture and training |
+| What is preferred | shorter programs (explicit) | smooth functions near the starting weights (implicit) |
 | How data picks one | first program that fits every sample | gradient descent on a loss |
 
 The data rules programs out; the preference for short programs picks among the rest.
