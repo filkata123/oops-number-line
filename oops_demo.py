@@ -193,46 +193,62 @@ def experiment_b_all():
 
 C_TOKENS = ["0", "1", "u", "dup", "swap", "+", "-", "for", "end"]
 
+# Used by experiment E (C plus distractors); listed here so execute() knows them.
+CONSTANTS = {"0": 0, "1": 1, "2": 2, "3": 3}
+BINARY = {
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "mod": lambda a, b: a if b == 0 else a % b,
+    "min": min,
+    "max": max,
+}
+
 
 class Fail(Exception):
     pass
 
 
-def enumerate_stack_programs(length):
-    """All syntactically valid token sequences of the given length, in a fixed order.
-    Pruning: no stack underflow (loop bodies counted once), u only inside a loop,
-    no empty loops, all loops closed, at least one value left at the end."""
-    def extend(prefix, depth, open_loops, just_opened):
-        remaining = length - len(prefix)
+def next_state(state, t):
+    """Static check of one token. State: (stack depth, open loops, loop just opened).
+    Returns the new state, or None if the token is not allowed here."""
+    depth, open_loops, just_opened = state
+    if t in CONSTANTS or (t == "u" and open_loops) or (t == "dup" and depth >= 1):
+        return depth + 1, open_loops, False
+    if (t in BINARY and depth >= 2) or (t == "drop" and depth >= 1):
+        return depth - 1, open_loops, False
+    if t == "swap" and depth >= 2:
+        return depth, open_loops, False
+    if t == "for":
+        return depth, open_loops + 1, True
+    if t == "end" and open_loops and not just_opened:
+        return depth, open_loops - 1, False
+    return None
+
+
+def enumerate_stack_programs(length, tokens=C_TOKENS, prefix=()):
+    """All syntactically valid token sequences of the given length that start with
+    prefix, in a fixed order. Pruning: no stack underflow (loop bodies counted once),
+    u only inside a loop, no empty loops, all loops closed, a value left at the end."""
+    state = (0, 0, False)
+    for t in prefix:
+        state = next_state(state, t)
+        if state is None:
+            return
+
+    def extend(program, state):
+        remaining = length - len(program)
         if remaining == 0:
-            if open_loops == 0 and depth >= 1:
-                yield prefix
+            if state[1] == 0 and state[0] >= 1:
+                yield program
             return
-        if remaining < open_loops:
+        if remaining < state[1]:
             return
-        for t in C_TOKENS:
-            if t in ("0", "1"):
-                nxt = (depth + 1, open_loops, False)
-            elif t == "u":
-                if open_loops == 0:
-                    continue
-                nxt = (depth + 1, open_loops, False)
-            elif t == "dup":
-                if depth < 1:
-                    continue
-                nxt = (depth + 1, open_loops, False)
-            elif t in ("swap", "+", "-"):
-                if depth < 2:
-                    continue
-                nxt = (depth - (t != "swap"), open_loops, False)
-            elif t == "for":
-                nxt = (depth, open_loops + 1, True)
-            else:  # end
-                if open_loops == 0 or just_opened:
-                    continue
-                nxt = (depth, open_loops - 1, False)
-            yield from extend(prefix + [t], *nxt)
-    yield from extend([], 0, 0, False)
+        for t in tokens:
+            nxt = next_state(state, t)
+            if nxt is not None:
+                yield from extend(program + [t], nxt)
+    yield from extend(list(prefix), state)
 
 
 def parse(tokens):
@@ -254,16 +270,18 @@ def execute(block, z, stack, u):
         if isinstance(t, tuple):
             for action in z:
                 execute(t[1], z, stack, action)
-        elif t == "0":
-            stack.append(0)
-        elif t == "1":
-            stack.append(1)
+        elif t in CONSTANTS:
+            stack.append(CONSTANTS[t])
         elif t == "u":
             stack.append(u)
         elif t == "dup":
             if not stack:
                 raise Fail
             stack.append(stack[-1])
+        elif t == "drop":
+            if not stack:
+                raise Fail
+            stack.pop()
         else:
             if len(stack) < 2:
                 raise Fail
@@ -271,7 +289,7 @@ def execute(block, z, stack, u):
             if t == "swap":
                 stack += [b, a]
             else:
-                r = a + b if t == "+" else a - b
+                r = BINARY[t](a, b)
                 if abs(r) > 10**9:
                     raise Fail
                 stack.append(r)
@@ -492,8 +510,85 @@ def experiment_d():
               f"test accuracy {acc:.1%}")
 
 
+# ---------------------------------------------------------------- experiment E
+#
+# C's raw-string language plus distractors: no structure and no hand-picked
+# building blocks. Same search as C, split across all CPU cores: each worker
+# takes the programs that start with one 3-token prefix. Prefixes are handed
+# out and collected in order, so candidate counts match a single-core search.
+
+E_TOKENS = ["0", "1", "2", "3", "u", "dup", "swap", "drop",
+            "+", "-", "*", "mod", "min", "max", "for", "end"]
+TRAIN_SHORT_FIRST = sorted(TRAIN_MIXED, key=lambda s: len(s[0]))  # fail fast
+
+
+def stack_prefixes(k, tokens):
+    def extend(program, state):
+        if len(program) == k:
+            yield tuple(program)
+            return
+        for t in tokens:
+            nxt = next_state(state, t)
+            if nxt is not None:
+                yield from extend(program + [t], nxt)
+    yield from extend([], (0, 0, False))
+
+
+def e_worker(job):
+    length, prefix = job
+    count, hits = 0, []
+    for tokens in enumerate_stack_programs(length, E_TOKENS, prefix):
+        count += 1
+        block = parse(tokens)
+        if fits(lambda z: run_stack_program(block, z), TRAIN_SHORT_FIRST):
+            hits.append((count, tokens))
+    return count, hits
+
+
+def experiment_e(max_length=10):
+    from multiprocessing import Pool, cpu_count
+    print("\n" + "=" * 72)
+    print("E. Raw-string stack language plus distractors")
+    print(f"   tokens: {' '.join(E_TOKENS)}")
+    print(f"   train: {N_TRAIN} strings, lengths 1..{N - 1}; {cpu_count()} processes")
+    print("=" * 72)
+    start = time.perf_counter()
+    tried = 0
+    with Pool() as pool:
+        for length in range(1, max_length + 1):
+            jobs = [(length, p) for p in stack_prefixes(min(3, length), E_TOKENS)]
+            fitting = []
+            for count, hits in pool.imap(e_worker, jobs):
+                fitting += [(tried + i, tokens) for i, tokens in hits]
+                tried += count
+            print(f"   length {length}: {tried:,} candidates so far "
+                  f"({time.perf_counter() - start:.0f} s)", flush=True)
+            if not fitting:
+                continue
+            index, tokens = fitting[0]
+            block = parse(tokens)
+            acc = accuracy(lambda z: run_stack_program(block, z), TEST)
+            print(f"   found after {index:,} candidates, length {length} tokens")
+            print(f"   program: {' '.join(tokens)}")
+            print(f"   test accuracy on longer strings: {acc:.1%}")
+            sample = TEST[:200]
+            good = sum(accuracy(lambda z, b=parse(t): run_stack_program(b, z), sample) == 1.0
+                       for _, t in fitting)
+            print(f"   all {len(fitting)} fitting programs of length {length}: "
+                  f"{good} extrapolate perfectly, {len(fitting) - good} fail "
+                  f"(checked on {len(sample)} test strings)")
+            for _, t in fitting[:5]:
+                print(f"     {' '.join(t)}")
+            return
+    print(f"   no program found up to length {max_length}")
+
+
 if __name__ == "__main__":
-    experiment_a()
-    experiment_b_all()
-    experiment_c()
-    experiment_d()
+    import sys
+    if sys.argv[1:] == ["E"]:
+        experiment_e()      # slow: tens of minutes on all cores
+    else:
+        experiment_a()
+        experiment_b_all()
+        experiment_c()
+        experiment_d()

@@ -65,6 +65,12 @@ The same language is then run on six dynamics, including one with no short rule:
 a random transition table, which should not be found.
 To keep the search fast, a program that behaves exactly like a shorter one is skipped.
 
+**E. C's language plus distractors.**
+D still assumes a step rule. E assumes nothing: it is C's raw-string language
+with seven extra tokens that the answer does not need:
+`2`, `3`, `×`, `mod`, `min`, `max` and `drop` (remove the top value).
+Nothing is skipped; every valid program is tried, split across all CPU cores.
+
 ## Results
 
 **A** finds `x + (u + (u − 1))`, i.e. `x + 2u − 1`, after 4,239 candidates (0.02 s).
@@ -97,13 +103,23 @@ Test accuracy: **100%**. All 20 programs of that length that fit the training da
 The programs are often written unexpectedly but are correct.
 For example, the wall rule subtracts `min(x, 1)` on a left step, so the agent stops at 0.
 
+**E** finds `0 for 1 2 u × − − end` after 200 million candidates
+(about 5 minutes on 12 threads; 17 minutes to check every program of that length).
+In words: start at 0; for each action, subtract `1 − 2u`. The same rule as C.
+Test accuracy: **100%**. All 36 programs of that length that fit the training data extrapolate.
+
+| Language | Candidates before the rule |
+|---|---|
+| C (9 tokens) | 1.6 million |
+| E (16 tokens) | 200 million |
+
 ## Takeaways
 
 1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
-2. **Correct assumptions buy speed.** Giving the true structure (A) cuts the search from 1.6 million candidates to about 4,000.
+2. **Correct assumptions buy speed; generality costs it.** Giving the true structure (A) cuts the search from 1.6 million candidates to about 4,000. Adding distractors (E) raises it to 200 million, about 130 times more.
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
-5. **A general language, fixed in advance, still works** (D). It finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data.
+5. **A general language, fixed in advance, still works** (D, E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
 
 ## What is being learned
 
@@ -166,8 +182,9 @@ That length sets both the search cost and the data needed.
 **Of this demo**
 
 - **A–C use languages chosen knowing the answer.** Each contains just the needed
-  building blocks and little else. D addresses this, but its benchmark is small,
-  and its program shape (a step rule applied from 0) still comes from the problem statement.
+  building blocks and little else. D and E address this, each only partly:
+  D's benchmark is small and its program shape (a step rule applied from 0)
+  comes from the problem statement; E assumes no shape but is run only on the original task.
 - **It is a simplified OOPS.** Programs are tried shortest first. There is no
   runtime-based time sharing (Levin search proper) and no reuse of earlier
   solutions (the incremental part of OOPS).
@@ -182,4 +199,10 @@ That length sets both the search cost and the data needed.
 python oops_demo.py
 ```
 
-Python 3 and NumPy (used only by D). Takes about a minute.
+Python 3 and NumPy (used only by D). Runs A–D in about a minute.
+
+```
+python oops_demo.py E
+```
+
+Runs E on all CPU cores: about 17 minutes on 12 threads.
