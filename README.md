@@ -71,6 +71,26 @@ with seven extra tokens that the answer does not need:
 `2`, `3`, `×`, `mod`, `min`, `max` and `drop` (remove the top value).
 Nothing is skipped; every valid program is tried, split across all CPU cores.
 
+**F. Neural baselines.** Two recurrent networks, trained by gradient descent on
+every string of length 1–5 (62 strings, more than the search gets):
+- a GRU with 32 hidden units, a standard choice;
+- an additive RNN, `h ← h + w·u + b` from 0, with only `w` and `b` to learn.
+Both use the same test strings; predictions are rounded to the nearest integer.
+
+**G. Incremental OOPS.** A–F solve every task independently. OOPS solves a sequence of tasks,
+and freezes each solution as a new token that later programs can call.
+G uses E's language on four tasks, in order:
+
+| Task | Target | Frozen as |
+|---|---|---|
+| count right steps | number of 1s | `rights` |
+| count left steps | number of 0s | `lefts` |
+| walk (original) | final position | `walk` |
+| `2x + u` | unrelated to the others | `twox` |
+
+Calling a frozen token pushes the value its program computes for the current string.
+Each task is also solved from scratch, with E's language alone, for comparison.
+
 ## Results
 
 **A** finds `x + (u + (u − 1))`, i.e. `x + 2u − 1`, after 4,239 candidates (0.02 s).
@@ -113,6 +133,30 @@ Test accuracy: **100%**. All 36 programs of that length that fit the training da
 | C (9 tokens) | 1.6 million |
 | E (16 tokens) | 200 million |
 
+**F** (test accuracy by string length; ranges over 3 random seeds)
+
+| Network | Train (1–5) | 6–10 | 11–20 | 21–40 | 41–60 |
+|---|---|---|---|---|---|
+| GRU | 100% | 99–100% | 82–86% | 52–56% | 34–37% |
+| additive RNN | 100% | 100% | 100% | 100% | 100% |
+
+The GRU fits the training data and degrades steadily on longer strings.
+The additive RNN learns `w = 2.0000`, `b = −1.0000` and is exact at every length.
+
+**G**
+
+| Task | Program found | With frozen tokens | From scratch | Test accuracy |
+|---|---|---|---|---|
+| count right steps | `0 for u + end` | 10,397 | 10,397 | 100% |
+| count left steps | `0 for 1 u − + end` | 2.5 million | 1.4 million | 100% |
+| walk (original) | `rights lefts −` | **604** | **200 million** | 100% |
+| `2x + u` | `0 for 2 × u + end` | 6.8 million | 1.4 million | 100% |
+
+With the earlier tasks solved, the walk becomes a 3-token program.
+Solving the whole sequence up to the walk costs 2.5 million candidates in total,
+80 times fewer than the walk alone from scratch.
+Frozen tokens that do not help make the search slower: up to 5 times for `2x + u`.
+
 ## Takeaways
 
 1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
@@ -120,6 +164,8 @@ Test accuracy: **100%**. All 36 programs of that length that fit the training da
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 5. **A general language, fixed in advance, still works** (D, E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
+6. **Neural networks are not the problem; their bias is** (F). A standard GRU fits the data but does not extrapolate. Give the network the right structure and it extrapolates exactly.
+7. **Reuse turns a hard problem into an easy one** (G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
 
 ## What is being learned
 
@@ -150,7 +196,7 @@ In theory the choice of language barely matters; in practice that constant decid
 whether a rule is found at all.
 
 OOPS loosens the second limit by freezing each solved task as a new single-token
-building block, so later problems that reuse it become short.
+building block, so later problems that reuse it become short (see G).
 
 ### How hard is a problem?
 
@@ -185,13 +231,14 @@ That length sets both the search cost and the data needed.
   building blocks and little else. D and E address this, each only partly:
   D's benchmark is small and its program shape (a step rule applied from 0)
   comes from the problem statement; E assumes no shape but is run only on the original task.
-- **It is a simplified OOPS.** Programs are tried shortest first. There is no
-  runtime-based time sharing (Levin search proper) and no reuse of earlier
-  solutions (the incremental part of OOPS).
-- **Narrow evaluation.** One random seed, one `n` (6), 20 training samples. The
-  check of all fitting programs in C uses 200 test strings, not 2,000.
-- **No neural baseline here.** The claim that recurrent networks do not
-  extrapolate comes from earlier experiments, not from code in this repo.
+- **It is a simplified OOPS.** Programs are tried shortest first, without
+  runtime-based time sharing (Levin search proper). In G, frozen programs can only
+  be called for their value, not to modify the stack, and the task order was chosen
+  by us to make reuse possible.
+- **Narrow evaluation.** One random seed for the data, one `n` (6), 20 training
+  samples. The check of all fitting programs in C and E uses 200 test strings, not 2,000.
+- **One neural architecture.** F tests a single standard network (GRU) with one
+  set of training settings, not a sweep.
 
 ## Run
 
@@ -206,3 +253,11 @@ python oops_demo.py E
 ```
 
 Runs E on all CPU cores: about 17 minutes on 12 threads.
+
+```
+python neural_baseline.py
+python incremental_oops.py
+```
+
+F needs PyTorch and takes about a minute on a CPU.
+G uses all CPU cores and takes about 6 minutes, mostly the walk from scratch.

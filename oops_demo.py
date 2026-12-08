@@ -203,6 +203,9 @@ BINARY = {
     "min": min,
     "max": max,
 }
+# Used by incremental_oops.py: name -> parsed program. Each frozen program is a
+# token that pushes the value that program computes for the current string.
+FROZEN = {}
 
 
 class Fail(Exception):
@@ -213,7 +216,8 @@ def next_state(state, t):
     """Static check of one token. State: (stack depth, open loops, loop just opened).
     Returns the new state, or None if the token is not allowed here."""
     depth, open_loops, just_opened = state
-    if t in CONSTANTS or (t == "u" and open_loops) or (t == "dup" and depth >= 1):
+    if (t in CONSTANTS or t in FROZEN or (t == "u" and open_loops)
+            or (t == "dup" and depth >= 1)):
         return depth + 1, open_loops, False
     if (t in BINARY and depth >= 2) or (t == "drop" and depth >= 1):
         return depth - 1, open_loops, False
@@ -272,6 +276,11 @@ def execute(block, z, stack, u):
                 execute(t[1], z, stack, action)
         elif t in CONSTANTS:
             stack.append(CONSTANTS[t])
+        elif t in FROZEN:
+            value = run_stack_program(FROZEN[t], z)
+            if value is None:
+                raise Fail
+            stack.append(value)
         elif t == "u":
             stack.append(u)
         elif t == "dup":
@@ -290,7 +299,7 @@ def execute(block, z, stack, u):
                 stack += [b, a]
             else:
                 r = BINARY[t](a, b)
-                if abs(r) > 10**9:
+                if abs(r) > 10**30:     # runaway value; 2x + u reaches 2**60
                     raise Fail
                 stack.append(r)
 
@@ -519,7 +528,6 @@ def experiment_d():
 
 E_TOKENS = ["0", "1", "2", "3", "u", "dup", "swap", "drop",
             "+", "-", "*", "mod", "min", "max", "for", "end"]
-TRAIN_SHORT_FIRST = sorted(TRAIN_MIXED, key=lambda s: len(s[0]))  # fail fast
 
 
 def stack_prefixes(k, tokens):
@@ -534,53 +542,75 @@ def stack_prefixes(k, tokens):
     yield from extend([], (0, 0, False))
 
 
-def e_worker(job):
-    length, prefix = job
+def search_worker(job):
+    length, prefix, tokens, frozen, train = job
+    FROZEN.clear()
+    FROZEN.update({name: parse(p) for name, p in frozen.items()})
     count, hits = 0, []
-    for tokens in enumerate_stack_programs(length, E_TOKENS, prefix):
+    for program in enumerate_stack_programs(length, tokens, prefix):
         count += 1
-        block = parse(tokens)
-        if fits(lambda z: run_stack_program(block, z), TRAIN_SHORT_FIRST):
-            hits.append((count, tokens))
+        block = parse(program)
+        if fits(lambda z: run_stack_program(block, z), train):
+            hits.append((count, program))
     return count, hits
 
 
+def parallel_search(tokens, train, frozen=None, max_length=10,
+                    stop_at_first=False, progress=False):
+    """Shortest-first search on all cores. Returns (candidates tried, fitting programs
+    of the shortest length as (candidate index, tokens)); stops at the first fit if
+    stop_at_first, otherwise finishes that length."""
+    from multiprocessing import Pool
+    frozen = frozen or {}
+    FROZEN.clear()
+    FROZEN.update({name: parse(p) for name, p in frozen.items()})
+    train = sorted(train, key=lambda s: len(s[0]))      # fail fast on short strings
+    start = time.perf_counter()
+    tried = 0
+    with Pool() as pool:
+        for length in range(1, max_length + 1):
+            jobs = [(length, p, tokens, frozen, train)
+                    for p in stack_prefixes(min(3, length), tokens)]
+            fitting = []
+            for count, hits in pool.imap(search_worker, jobs):
+                fitting += [(tried + i, program) for i, program in hits]
+                tried += count
+                if stop_at_first and fitting:
+                    return tried, fitting
+            if progress:
+                print(f"   length {length}: {tried:,} candidates so far "
+                      f"({time.perf_counter() - start:.0f} s)", flush=True)
+            if fitting:
+                return tried, fitting
+    return tried, []
+
+
 def experiment_e(max_length=10):
-    from multiprocessing import Pool, cpu_count
+    from multiprocessing import cpu_count
     print("\n" + "=" * 72)
     print("E. Raw-string stack language plus distractors")
     print(f"   tokens: {' '.join(E_TOKENS)}")
     print(f"   train: {N_TRAIN} strings, lengths 1..{N - 1}; {cpu_count()} processes")
     print("=" * 72)
-    start = time.perf_counter()
-    tried = 0
-    with Pool() as pool:
-        for length in range(1, max_length + 1):
-            jobs = [(length, p) for p in stack_prefixes(min(3, length), E_TOKENS)]
-            fitting = []
-            for count, hits in pool.imap(e_worker, jobs):
-                fitting += [(tried + i, tokens) for i, tokens in hits]
-                tried += count
-            print(f"   length {length}: {tried:,} candidates so far "
-                  f"({time.perf_counter() - start:.0f} s)", flush=True)
-            if not fitting:
-                continue
-            index, tokens = fitting[0]
-            block = parse(tokens)
-            acc = accuracy(lambda z: run_stack_program(block, z), TEST)
-            print(f"   found after {index:,} candidates, length {length} tokens")
-            print(f"   program: {' '.join(tokens)}")
-            print(f"   test accuracy on longer strings: {acc:.1%}")
-            sample = TEST[:200]
-            good = sum(accuracy(lambda z, b=parse(t): run_stack_program(b, z), sample) == 1.0
-                       for _, t in fitting)
-            print(f"   all {len(fitting)} fitting programs of length {length}: "
-                  f"{good} extrapolate perfectly, {len(fitting) - good} fail "
-                  f"(checked on {len(sample)} test strings)")
-            for _, t in fitting[:5]:
-                print(f"     {' '.join(t)}")
-            return
-    print(f"   no program found up to length {max_length}")
+    _, fitting = parallel_search(E_TOKENS, TRAIN_MIXED, max_length=max_length,
+                                 progress=True)
+    if not fitting:
+        print(f"   no program found up to length {max_length}")
+        return
+    index, tokens = fitting[0]
+    block = parse(tokens)
+    acc = accuracy(lambda z: run_stack_program(block, z), TEST)
+    print(f"   found after {index:,} candidates, length {len(tokens)} tokens")
+    print(f"   program: {' '.join(tokens)}")
+    print(f"   test accuracy on longer strings: {acc:.1%}")
+    sample = TEST[:200]
+    good = sum(accuracy(lambda z, b=parse(t): run_stack_program(b, z), sample) == 1.0
+               for _, t in fitting)
+    print(f"   all {len(fitting)} fitting programs of length {len(tokens)}: "
+          f"{good} extrapolate perfectly, {len(fitting) - good} fail "
+          f"(checked on {len(sample)} test strings)")
+    for _, t in fitting[:5]:
+        print(f"     {' '.join(t)}")
 
 
 if __name__ == "__main__":
