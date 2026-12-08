@@ -6,6 +6,7 @@ Can an agent learn its own dynamics from short examples and predict correctly on
 
 An agent starts at position 0 on the integer line.
 Action `0` moves it left by 1; action `1` moves it right by 1.
+With position `x` and action `u`, the rule is `x ← x + 2u − 1`. We call it **the walk**.
 
 The agent does not know this rule. It only sees samples `(z, y)`:
 an action string `z` and the position `y` it ends at.
@@ -16,7 +17,7 @@ an action string `z` and the position `y` it ends at.
 | `1111` | 4 |
 
 Training strings are all shorter than `n`. Test strings are longer.
-Recurrent networks and reservoir computing fit the training data but do not extrapolate reliably.
+Recurrent networks and reservoir computing fit the training data but do not extrapolate reliably (see F).
 
 ## Approach
 
@@ -148,7 +149,7 @@ The additive RNN learns `w = 2.0000`, `b = −1.0000` and is exact at every leng
 
 On `2x + u`, the GRU again fits the training data, then fails almost immediately.
 The additive RNN cannot even fit the training data: no `w` and `b` produce doubling.
-Program search finds `2x + u` exactly (D and G).
+Program search finds `2x + u` exactly (see D and G).
 
 **G**
 
@@ -166,13 +167,13 @@ Frozen tokens that do not help make the search slower: up to 5 times for `2x + u
 
 ## Takeaways
 
-1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
-2. **Correct assumptions buy speed; generality costs it.** Giving the true structure (A) cuts the search from 1.6 million candidates to about 4,000. Adding distractors (E) raises it to 200 million, about 130 times more.
+1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (see C).
+2. **Correct assumptions buy speed; generality costs it.** Giving the true structure (see A) cuts the search from 1.6 million candidates to about 4,000. Adding distractors (see E) raises it to 200 million, about 130 times more.
 3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
 4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
-5. **A general language, fixed in advance, still works** (D, E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
-6. **Neural networks are not the problem; their bias is** (F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it cannot express a rule like `2x + u` (binary counting), whatever `w` and `b` are, and fails even on the training data.
-7. **Reuse turns a hard problem into an easy one** (G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
+5. **A general language, fixed in advance, still works** (see D and E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
+6. **Neural networks are not the problem; their bias is** (see F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it cannot express a rule like `2x + u` (binary counting), whatever `w` and `b` are, and fails even on the training data.
+7. **Reuse turns a hard problem into an easy one** (see G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
 
 ## What is being learned
 
@@ -188,10 +189,11 @@ The data rules programs out; the preference for short programs picks among the r
 Data alone cannot guarantee extrapolation: a program that fits lengths below `n`
 could still break at `n`. The preference for short programs is what avoids those.
 
-A neural network faces the same choice, with its own preference.
-Training only shapes its output on strings like those it was trained on.
-On longer strings, no sample constrains it, so its output there is a side effect
-of its architecture and starting weights, and nothing makes it follow the true rule (see F).
+A neural network also has to choose, but its preference is implicit: gradient descent
+stops at the first weights that fit the data, usually ones close to where training started.
+The training samples only fix the network's outputs on strings of length 1–5.
+On longer strings, its outputs are whatever those weights happen to produce,
+and nothing favours the true rule (see F).
 
 ### The language is the limit
 
