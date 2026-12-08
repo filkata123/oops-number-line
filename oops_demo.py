@@ -176,6 +176,149 @@ def experiment_b_all():
     experiment_b(TRAIN_FIXED, f"fixed length {N - 1}", t, 9)
 
 
+# ---------------------------------------------------------------- experiment C
+#
+# A tiny stack language over the raw string. Nothing about the answer's shape
+# is given: no start value, no state, no counts. Tokens:
+#   0 1        push a constant
+#   + -        pop two values, push the result
+#   dup swap   copy / swap the top of the stack
+#   for … end  run the body once per action in z
+#   u          push the current action (only inside a loop)
+# The program's answer is the top of the stack when it finishes.
+
+C_TOKENS = ["0", "1", "u", "dup", "swap", "+", "-", "for", "end"]
+
+
+class Fail(Exception):
+    pass
+
+
+def enumerate_stack_programs(length):
+    """All syntactically valid token sequences of the given length, in a fixed order.
+    Pruning: no stack underflow (loop bodies counted once), u only inside a loop,
+    no empty loops, all loops closed, at least one value left at the end."""
+    def extend(prefix, depth, open_loops, just_opened):
+        remaining = length - len(prefix)
+        if remaining == 0:
+            if open_loops == 0 and depth >= 1:
+                yield prefix
+            return
+        if remaining < open_loops:
+            return
+        for t in C_TOKENS:
+            if t in ("0", "1"):
+                nxt = (depth + 1, open_loops, False)
+            elif t == "u":
+                if open_loops == 0:
+                    continue
+                nxt = (depth + 1, open_loops, False)
+            elif t == "dup":
+                if depth < 1:
+                    continue
+                nxt = (depth + 1, open_loops, False)
+            elif t in ("swap", "+", "-"):
+                if depth < 2:
+                    continue
+                nxt = (depth - (t != "swap"), open_loops, False)
+            elif t == "for":
+                nxt = (depth, open_loops + 1, True)
+            else:  # end
+                if open_loops == 0 or just_opened:
+                    continue
+                nxt = (depth, open_loops - 1, False)
+            yield from extend(prefix + [t], *nxt)
+    yield from extend([], 0, 0, False)
+
+
+def parse(tokens):
+    """Turn a flat token list into nested blocks: for … end becomes ("for", body)."""
+    stack = [[]]
+    for t in tokens:
+        if t == "for":
+            stack.append([])
+        elif t == "end":
+            body = stack.pop()
+            stack[-1].append(("for", body))
+        else:
+            stack[-1].append(t)
+    return stack[0]
+
+
+def execute(block, z, stack, u):
+    for t in block:
+        if isinstance(t, tuple):
+            for action in z:
+                execute(t[1], z, stack, action)
+        elif t == "0":
+            stack.append(0)
+        elif t == "1":
+            stack.append(1)
+        elif t == "u":
+            stack.append(u)
+        elif t == "dup":
+            if not stack:
+                raise Fail
+            stack.append(stack[-1])
+        else:
+            if len(stack) < 2:
+                raise Fail
+            b, a = stack.pop(), stack.pop()
+            if t == "swap":
+                stack += [b, a]
+            else:
+                r = a + b if t == "+" else a - b
+                if abs(r) > 10**9:
+                    raise Fail
+                stack.append(r)
+
+
+def run_stack_program(block, z):
+    stack = []
+    try:
+        execute(block, z, stack, None)
+    except Fail:
+        return None
+    return stack[-1] if stack else None
+
+
+def experiment_c(max_length=10):
+    print("\n" + "=" * 72)
+    print("C. Search over raw strings in a tiny stack language")
+    print("   tokens: 0 1 + - dup swap for ... end u   (no start value, state or counts given)")
+    print(f"   train: {N_TRAIN} strings, lengths 1..{N - 1}")
+    print("=" * 72)
+    start = time.perf_counter()
+    tried = 0
+    for length in range(1, max_length + 1):
+        consistent = []
+        for tokens in enumerate_stack_programs(length):
+            tried += 1
+            block = parse(tokens)
+            if fits(lambda z: run_stack_program(block, z), TRAIN_MIXED):
+                if not consistent:
+                    elapsed = time.perf_counter() - start
+                    acc = accuracy(lambda z: run_stack_program(block, z), TEST)
+                    print(f"   found after {tried:,} candidates ({elapsed:.1f} s), "
+                          f"length {length} tokens")
+                    print(f"   program: {' '.join(tokens)}")
+                    print(f"   test accuracy on longer strings: {acc:.1%}")
+                consistent.append(block)
+        if consistent:
+            # Census: every program of this length that fits the training data.
+            sample = TEST[:200]
+            good = sum(accuracy(lambda z, b=b: run_stack_program(b, z), sample) == 1.0
+                       for b in consistent)
+            print(f"   all {len(consistent)} fitting programs of length {length}: "
+                  f"{good} extrapolate perfectly, {len(consistent) - good} fail "
+                  f"(checked on {len(sample)} test strings)")
+            print(f"   candidates checked in total: {tried:,} "
+                  f"({time.perf_counter() - start:.1f} s)")
+            return
+    print(f"   no program found up to length {max_length}")
+
+
 if __name__ == "__main__":
     experiment_a()
     experiment_b_all()
+    experiment_c()

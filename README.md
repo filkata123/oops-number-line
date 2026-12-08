@@ -38,6 +38,24 @@ Building blocks: `x`, `u`, `0`, `1`, `2`, `+`, `−`, `×`, `if u == 0 then … 
 Compares training on mixed lengths with training on a single length (5),
 and counts how many of all fitting programs extrapolate.
 
+A and B both hand the searcher an assumption:
+A assumes a state updated once per action, starting at 0;
+B assumes only the counts matter, not the order.
+
+**C. Search over the raw string, with neither assumption.**
+Programs are written in a tiny stack language:
+
+| Token | Meaning |
+|---|---|
+| `0`, `1` | push a constant |
+| `+`, `−` | pop two values, push the result |
+| `dup`, `swap` | copy / swap the top value |
+| `for … end` | run the body once per action in `z` |
+| `u` | push the current action (inside a loop) |
+
+The answer is the top of the stack at the end.
+The searcher must invent the start value, the state and the update itself.
+
 ## Results
 
 **A** finds `x + (u + (u − 1))`, i.e. `x + 2u − 1`, after 4,239 candidates (0.02 s).
@@ -52,11 +70,16 @@ Test accuracy: **100%**.
 | `c1, 0, 1, 2` | 1–5 | none | — | — |
 | `c1, 0, 1, 2` | 5 only | `2·(c1 − 2) − 1` | 0% | 0 of 398 |
 
+**C** finds `0 for 1 u u + − − end` after 1.6 million candidates (12 s).
+In words: start at 0; for each action, subtract `1 − 2u`. That is again `x + 2u − 1`.
+Test accuracy: **100%**. All 20 programs of that length that fit the training data extrapolate.
+
 ## Takeaways
 
-1. **The right rule is found and extrapolates.** Searching for the step rule needs no hand-made features.
-2. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
-3. **The building blocks decide what can be learned.** Without `c0` or `len`, the true mapping cannot be written. The search then either finds nothing or a program that is right only for the training length.
+1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (C).
+2. **Assumptions buy speed, not correctness.** Giving the structure (A) cuts the search from 1.6 million candidates to about 4,000.
+3. **Mixed training lengths remove ambiguity.** With one length, some fitting programs hard-code that length and fail on longer strings. With several, none do.
+4. **The building blocks decide what can be learned.** Without `c0` or `len`, B cannot write the true mapping. The search then either finds nothing or a program that is right only for the training length.
 
 ## Run
 
@@ -64,4 +87,4 @@ Test accuracy: **100%**.
 python oops_demo.py
 ```
 
-Python 3, standard library only. Takes about 20 seconds; experiment A alone takes well under a second.
+Python 3, standard library only. Takes about a minute, mostly experiments B and C; A takes well under a second.
