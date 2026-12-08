@@ -203,9 +203,25 @@ BINARY = {
     "min": min,
     "max": max,
 }
-# Used by incremental_oops.py: name -> parsed program. Each frozen program is a
-# token that pushes the value that program computes for the current string.
+# Used by incremental_oops.py and powerplay.py: name -> parsed program. Each frozen
+# program is a token that pushes the value that program computes for the current
+# string. Values are cached per (name, string); set them with set_frozen().
 FROZEN = {}
+_frozen_cache = {}
+
+
+def set_frozen(frozen):
+    """frozen: name -> token list."""
+    FROZEN.clear()
+    FROZEN.update({name: parse(p) for name, p in frozen.items()})
+    _frozen_cache.clear()
+
+
+def frozen_value(t, z):
+    key = (t, z)
+    if key not in _frozen_cache:
+        _frozen_cache[key] = run_stack_program(FROZEN[t], z)
+    return _frozen_cache[key]
 
 
 class Fail(Exception):
@@ -277,7 +293,7 @@ def execute(block, z, stack, u):
         elif t in CONSTANTS:
             stack.append(CONSTANTS[t])
         elif t in FROZEN:
-            value = run_stack_program(FROZEN[t], z)
+            value = frozen_value(t, z)
             if value is None:
                 raise Fail
             stack.append(value)
@@ -544,8 +560,7 @@ def stack_prefixes(k, tokens):
 
 def search_worker(job):
     length, prefix, tokens, frozen, train = job
-    FROZEN.clear()
-    FROZEN.update({name: parse(p) for name, p in frozen.items()})
+    set_frozen(frozen)
     count, hits = 0, []
     for program in enumerate_stack_programs(length, tokens, prefix):
         count += 1
@@ -562,8 +577,7 @@ def parallel_search(tokens, train, frozen=None, max_length=10,
     stop_at_first, otherwise finishes that length."""
     from multiprocessing import Pool
     frozen = frozen or {}
-    FROZEN.clear()
-    FROZEN.update({name: parse(p) for name, p in frozen.items()})
+    set_frozen(frozen)
     train = sorted(train, key=lambda s: len(s[0]))      # fail fast on short strings
     start = time.perf_counter()
     tried = 0

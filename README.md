@@ -93,6 +93,14 @@ G uses E's language on four tasks, in order:
 Calling a frozen token pushes the value its program computes for the current string.
 Each task is also solved from scratch, with E's language alone, for comparison.
 
+**H. Self-invented tasks.** In G we chose the tasks. In H the agent invents them,
+in the spirit of PowerPlay (Schmidhuber, 2011). It first sees only action strings
+(all 62 of length 1–5), never a position. Each round, it searches E's language plus
+its skills so far, shortest first, for a new skill: a program that tells apart two
+strings that all its current skills treat as identical. That program is frozen as a
+token. After 7 rounds the walk task is given, with positions, and solved with the
+invented skills.
+
 ## Results
 
 **A** finds `x + (u + (u − 1))`, i.e. `x + 2u − 1`, after 4,239 candidates (0.02 s).
@@ -165,6 +173,26 @@ Solving the whole sequence up to the walk costs 2.5 million candidates in total,
 80 times fewer than the walk alone from scratch.
 Frozen tokens that do not help make the search slower: up to 5 times for `2x + u`.
 
+**H**
+
+| Skill | Program | What it computes | Candidates |
+|---|---|---|---|
+| `s1` | `for u end` | last action | 305 |
+| `s2` | `0 1 for swap end` | 1 if the length is even, else 0 | 8,653 |
+| `s3` | `0 for 1 + end` | length | 21,622 |
+| `s4` | `0 for u + end` | number of right steps | 29,951 |
+| `s5` | `0 for u end swap` | second-to-last action | 40,332 |
+| `s6` | `0 for u swap − end` | alternating sum, `x ← u − x` | 0.9 million |
+| `s7` | `0 for u swap mod end` | `x ← u mod x`, no simple meaning | 1.3 million |
+
+Given the walk task, the search finds `2 s4 × s3 −` (2 × right steps − length)
+after 285,000 candidates. Test accuracy: **100%**.
+Including the 2.3 million candidates spent inventing skills,
+that is 78 times fewer than the walk from scratch (see E).
+
+Later skills become obscure and expensive. In a longer run, round 8
+(third-to-last action) took 20 million candidates, and round 9 did not finish within 2 hours.
+
 ## Takeaways
 
 1. **The right rule is found and extrapolates**, even when the searcher must discover the stepwise structure itself (see C).
@@ -174,6 +202,7 @@ Frozen tokens that do not help make the search slower: up to 5 times for `2x + u
 5. **A general language, fixed in advance, still works** (see D and E). D finds every rule that has a short form and nothing for the random table, rather than a program that fits only the training data. E finds the rule with neither structure nor hand-picked building blocks.
 6. **Neural networks are not the problem; their bias is** (see F). Many functions fit lengths 1–5 exactly and disagree on longer strings, so extrapolation is decided by the learner's assumptions, not by how well it fits. The GRU fits every training string, but nothing in it favours "repeat the same update forever", and its bounded hidden state limits how far it can count. The additive RNN can only express rules of that kind, so it extrapolates exactly. That narrow bias cuts both ways: it cannot express a rule like `2x + u` (binary counting), whatever `w` and `b` are, and fails even on the training data.
 7. **Reuse turns a hard problem into an easy one** (see G). Solutions to simpler tasks become building blocks, and the walk drops from 200 million candidates to 604. The language grows with experience, but extra tokens slow down the tasks they do not help.
+8. **Useful skills can emerge without a teacher** (see H). Asked only for the simplest skill it does not have yet, the agent invented length and number of right steps within 4 rounds: the two ingredients of the walk. Inventing skills this way gets expensive quickly, and most later skills are not useful.
 
 ## What is being learned
 
@@ -251,14 +280,17 @@ That length sets both the search cost and the data needed.
   D's benchmark is small and its program shape (a step rule applied from 0)
   comes from the problem statement; E assumes no shape but is run only on the original task.
 - **It is a simplified OOPS.** Programs are tried shortest first, without
-  runtime-based time sharing (Levin search proper). In G, frozen programs can only
+  runtime-based time sharing (Levin search proper). In G and H, frozen programs can only
   be called for their value, not to modify the stack.
 - **G's tasks were chosen by us, and they carry a hint.** "Count right steps" and
   "count left steps" are the same decomposition that B's `c1` and `c0` give.
   The search found how to combine them, but not the decomposition itself.
-  As in OOPS, the task sequence comes from outside. Systems that invent their own
-  tasks, such as PowerPlay (Schmidhuber, 2011), would test whether a useful
+  As in OOPS, the task sequence comes from outside. H tests whether a useful
   decomposition can emerge without us.
+- **H's notion of a new skill was chosen by us.** "Tells apart strings that current
+  skills treat the same" is one reasonable criterion. A first attempt ("not computable
+  by any 3-token program") invented only arithmetic variants of earlier skills.
+  H also runs for only 7 rounds, because later rounds become very expensive.
 - **Narrow evaluation.** One random seed for the data, one `n` (6), 20 training
   samples. The check of all fitting programs in C and E uses 200 test strings, not 2,000.
 - **One neural architecture.** F tests a single standard network (GRU) with one
@@ -285,3 +317,9 @@ python incremental_oops.py
 
 F needs PyTorch and takes about 2.5 minutes on a CPU.
 G uses all CPU cores and takes about 6 minutes, mostly the walk from scratch.
+
+```
+python powerplay.py
+```
+
+H uses all CPU cores and takes about 6 minutes.

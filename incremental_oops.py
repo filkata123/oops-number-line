@@ -7,8 +7,8 @@ token that later programs can call. Every task is also solved from scratch
 
 import time
 
-from oops_demo import (E_TOKENS, FROZEN, TEST, TRAIN_MIXED, accuracy, parallel_search,
-                       parse, run_stack_program, true_position)
+from oops_demo import (E_TOKENS, TEST, TRAIN_MIXED, accuracy, parallel_search,
+                       parse, run_stack_program, set_frozen, true_position)
 
 
 def double_then_add(z):
@@ -40,8 +40,7 @@ def main():
         (n_scratch, _), t_scratch = solve(E_TOKENS, {}, target)
         (n_incr, program), t_incr = solve(E_TOKENS + list(frozen), frozen, target)
 
-        FROZEN.clear()
-        FROZEN.update({k: parse(p) for k, p in frozen.items()})
+        set_frozen(frozen)
         block = parse(program)
         acc = accuracy(lambda z: run_stack_program(block, z),
                        [(z, target(z)) for z, _ in TEST])
