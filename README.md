@@ -17,7 +17,7 @@ an action string `z` and the position `y` it ends at.
 | `1111` | 4 |
 
 Training strings are all shorter than `n`. Test strings are longer.
-Recurrent networks and reservoir computing fit the training data but do not extrapolate reliably (see F).
+Recurrent networks and reservoir computing fit the training data but do not extrapolate reliably (see experiment F).
 
 ## Approach
 
