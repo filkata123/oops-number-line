@@ -121,6 +121,37 @@ That length sets both the search cost and the data needed.
 - Complex behaviour can have a short rule, so it is easy to find.
 - Arbitrary behaviour has no rule shorter than a lookup table, so nothing generalizes.
 
+## Limitations
+
+**Of the approach**
+
+- **Cost grows exponentially with rule length.** C needed 1.6 million candidates
+  for a 9-token rule; each extra token multiplies that by about 7. Realistic
+  dynamics with longer rules quickly become unreachable by brute-force search.
+- **Data must be exact.** A program is accepted only if it reproduces every sample.
+  With noisy observations nothing fits, and the search would need a tolerance or
+  an error-vs-length trade-off instead.
+- **Real-valued constants are awkward.** A rule such as `x + 0.37u` must be built
+  from tokens, which is long or impossible. Program search suits discrete rules;
+  continuous parameters are better fitted numerically.
+- **Extrapolation is a bet, not a guarantee.** The shortest fitting program is
+  correct only if the true dynamics are simple. If the real system changed beyond
+  length `n`, for example a wall at position 100, no learner could tell from
+  shorter data.
+
+**Of this demo**
+
+- **The languages were chosen knowing the answer.** Each contains just the needed
+  building blocks and little else. A larger, general language would make the same
+  rule longer and the search much slower.
+- **It is a simplified OOPS.** Programs are tried shortest first. There is no
+  runtime-based time sharing (Levin search proper) and no reuse of earlier
+  solutions (the incremental part of OOPS).
+- **Narrow evaluation.** One random seed, one `n` (6), 20 training samples. The
+  check of all fitting programs in C uses 200 test strings, not 2,000.
+- **No neural baseline here.** The claim that recurrent networks do not
+  extrapolate comes from earlier experiments, not from code in this repo.
+
 ## Run
 
 ```
